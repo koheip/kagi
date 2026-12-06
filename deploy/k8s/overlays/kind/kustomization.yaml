@@ -13,8 +13,10 @@ resources:
   - demo-clients.yaml
   - networkpolicy-dev.yaml
 
+# base の images が先に kagi を ghcr.io/koheip/kagi:latest へ書き換える。
+# overlay はその書き換え後の名前を指定しないと、kind に載せた kagi:local を使わない。
 images:
-  - name: kagi
+  - name: ghcr.io/koheip/kagi
     newName: kagi
     newTag: local
 
