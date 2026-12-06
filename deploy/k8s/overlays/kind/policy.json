@@ -1,0 +1,24 @@
+{
+  "upstreams": {
+    "openai": {
+      "base_url": "https://mock-upstream.kagi.svc:9443",
+      "secret": "openai-api-key",
+      "inject": { "header": "Authorization", "format": "Bearer {secret}" }
+    }
+  },
+  "agents": {
+    "yata": {
+      "grants": [
+        {
+          "upstream": "openai",
+          "max_ttl": "10m",
+          "max_requests": 20,
+          "allow": [
+            { "method": "POST", "path": "/v1/chat/completions" },
+            { "method": "GET", "path": "/v1/debug/headers" }
+          ]
+        }
+      ]
+    }
+  }
+}

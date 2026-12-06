@@ -1,0 +1,66 @@
+# ローカルの kind クラスタで動かすデモ用の構成。
+# 証明書などは scripts/k8s-demo.sh が .generated/ に作る（Gitには入れない）。
+#
+#   ./scripts/k8s-demo.sh
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: kagi
+
+resources:
+  - ../../base
+  - mock-upstream.yaml
+  - demo-clients.yaml
+  - networkpolicy-dev.yaml
+
+images:
+  - name: kagi
+    newName: kagi
+    newTag: local
+
+configMapGenerator:
+  - name: kagid-policy
+    behavior: replace
+    files:
+      - policy.json
+    options:
+      disableNameSuffixHash: true
+
+secretGenerator:
+  - name: kagid-tls
+    files:
+      - tls.crt=.generated/broker.crt
+      - tls.key=.generated/broker.key
+      - ca.crt=.generated/ca.crt
+  - name: kagid-passphrase
+    files:
+      - passphrase=.generated/passphrase
+  - name: mock-upstream-tls
+    files:
+      - tls.crt=.generated/upstream.crt
+      - tls.key=.generated/upstream.key
+      - api-key=.generated/api-key
+  - name: agent-yata-cert
+    files:
+      - tls.crt=.generated/yata.crt
+      - tls.key=.generated/yata.key
+      - ca.crt=.generated/ca.crt
+  - name: agent-intruder-cert
+    files:
+      - tls.crt=.generated/intruder.crt
+      - tls.key=.generated/intruder.key
+      - ca.crt=.generated/ca.crt
+
+patches:
+  # 開発用: モックの上流はクラスタ内（プライベートIP）にあるので SSRF ガードを外し、
+  # モックの証明書を署名した CA を上流TLSで信頼する。本番の base では使わないこと。
+  - target:
+      kind: StatefulSet
+      name: kagid
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: -dev-allow-private-upstreams
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: -dev-upstream-ca=/etc/kagi/pki/ca.crt

@@ -5,9 +5,17 @@ COPY go.mod ./
 RUN go mod download
 COPY . .
 # Static, reproducible-ish binaries without local paths or debug symbols.
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -buildid=" -o /out/ ./cmd/...
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -buildid=" -o /out/ ./cmd/... ./examples/mock-upstream
+
+# Mock OpenAI-compatible upstream, used only by the Kubernetes (kind) demo:
+#   docker build --target mock-upstream -t kagi-mock-upstream:local .
+FROM gcr.io/distroless/static-debian12:nonroot AS mock-upstream
+COPY --from=build /out/mock-upstream /usr/local/bin/
+USER nonroot:nonroot
+ENTRYPOINT ["/usr/local/bin/mock-upstream"]
 
 # distroless: no shell, no package manager, runs as uid 65532.
+# Kept as the last stage so a plain `docker build .` produces the broker image.
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/kagid /out/kagictl /out/kagi-ca /usr/local/bin/
 USER nonroot:nonroot

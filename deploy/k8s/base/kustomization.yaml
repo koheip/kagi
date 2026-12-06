@@ -1,0 +1,32 @@
+# kagi のKubernetes構成（本番の土台）
+#
+# 事前に、同じ名前空間に次の2つのSecretを作っておくこと（README参照）:
+#   kagid-tls         … tls.crt / tls.key（ブローカーのサーバー証明書）と ca.crt（エージェント証明書を署名したCA）
+#   kagid-passphrase  … passphrase（vault のパスフレーズ）
+#
+#   kubectl apply -k deploy/k8s/base
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: kagi
+
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - service.yaml
+  - statefulset.yaml
+  - networkpolicy.yaml
+
+configMapGenerator:
+  # ハッシュ接尾辞を付けない: 中身を書き換えると kubelet がマウント先を差し替え、
+  # kagid の -policy-watch がそれを検知して、Podを再起動せずにポリシーを再読み込みする。
+  - name: kagid-policy
+    files:
+      - policy.json
+    options:
+      disableNameSuffixHash: true
+
+images:
+  - name: kagi
+    newName: ghcr.io/koheip/kagi
+    newTag: latest

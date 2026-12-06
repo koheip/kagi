@@ -1,0 +1,104 @@
+# kagid は状態を持つ（暗号化 vault・ハッシュチェーン監査ログはディスク上、
+# トークンの失効リストと回数カウンタはメモリ上）。複数台に増やすと
+# 失効や回数上限がPodごとにずれて安全性が崩れるため、レプリカは必ず1。
+# StatefulSet＋ReadWriteOnce のPVCで「同時に書くのは1台だけ」を保証する。
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: kagid
+  labels:
+    app.kubernetes.io/name: kagi
+    app.kubernetes.io/component: broker
+spec:
+  replicas: 1
+  serviceName: kagid-headless
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kagi
+      app.kubernetes.io/component: broker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kagi
+        app.kubernetes.io/component: broker
+    spec:
+      serviceAccountName: kagid
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 20 # kagid のグレースフルシャットダウン(15秒)より長く
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kagid
+          image: kagi
+          imagePullPolicy: IfNotPresent
+          args:
+            - -tls-cert=/etc/kagi/pki/tls.crt
+            - -tls-key=/etc/kagi/pki/tls.key
+            - -client-ca=/etc/kagi/pki/ca.crt
+            - -policy=/etc/kagi/policy/policy.json # subPath にしない（subPath だとConfigMapの更新が届かない）
+            - -policy-watch=10s
+            - -vault=/var/lib/kagi/vault.json
+            - -audit=/var/lib/kagi/audit.log
+            - -ops-listen=0.0.0.0:9090
+            - -pq-only
+          env:
+            - name: KAGI_PASSPHRASE_FILE
+              value: /run/secrets/kagi/passphrase
+          ports:
+            - name: https
+              containerPort: 8443
+            - name: ops
+              containerPort: 9090
+          startupProbe:
+            httpGet: { path: /healthz, port: ops }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /healthz, port: ops }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /healthz, port: ops }
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/kagi }
+            - { name: pki, mountPath: /etc/kagi/pki, readOnly: true }
+            - { name: policy, mountPath: /etc/kagi/policy, readOnly: true }
+            - { name: passphrase, mountPath: /run/secrets/kagi, readOnly: true }
+      volumes:
+        - name: pki
+          secret:
+            secretName: kagid-tls
+            defaultMode: 0440
+        - name: passphrase
+          secret:
+            secretName: kagid-passphrase
+            defaultMode: 0440
+        - name: policy
+          configMap:
+            name: kagid-policy
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: kagi
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 1Gi

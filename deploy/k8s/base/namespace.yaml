@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kagi
+  labels:
+    # Pod Security Admission: 最も厳しい "restricted" を強制する。
+    # root実行・特権昇格・ケーパビリティ追加などのPodは作成自体が拒否される。
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

@@ -1,0 +1,2 @@
+# scripts/k8s-demo.sh が生成する証明書・鍵・パスフレーズ（コミットしない）
+.generated/

@@ -1,0 +1,38 @@
+# デモ用: kagid からクラスタ内のモック上流(9443)への通信だけを追加で許可する。
+# NetworkPolicy は足し算なので、base の「インターネットの443だけ」はそのまま効いている。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kagid-dev-mock-upstream
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kagi
+      app.kubernetes.io/component: broker
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: mock-upstream
+      ports:
+        - { port: 9443, protocol: TCP }
+---
+# モック上流は kagid からしか受け付けない。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mock-upstream
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: mock-upstream
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: kagi
+              app.kubernetes.io/component: broker
+      ports:
+        - { port: 9443, protocol: TCP }

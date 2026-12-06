@@ -99,6 +99,36 @@ client = OpenAI(
 - `docker compose up -d`：distroless・非root・読み取り専用ルートFS・全ケーパビリティ削除・Docker secrets でパスフレーズを渡す
 - `deploy/kagid.service`：`DynamicUser`、`ProtectSystem=strict`、`SystemCallFilter`、`systemd-creds` による暗号化クレデンシャル
 
+### Kubernetes
+
+`deploy/k8s/` に Kustomize 形式の構成があります。
+
+```bash
+./scripts/k8s-demo.sh        # kind クラスタを作って、デプロイ〜攻撃シナリオまで一通り実行
+kubectl apply -k deploy/k8s/base   # 本番の土台（Secret は事前に作成）
+make k8s-validate            # マニフェストのスキーマ検証（クラスタ不要、CIでも実行）
+```
+
+| 構成 | 内容 |
+|---|---|
+| **StatefulSet（レプリカ1）＋PVC** | vault・監査ログはディスク、失効リストと回数カウンタはメモリにあるため、あえて1台。ReadWriteOnce で同時書き込みを防ぐ |
+| **Pod Security Admission: restricted** | 名前空間ごと最も厳しい基準を強制。非root（uid 65532）・読み取り専用ルートFS・全ケーパビリティ削除・seccomp RuntimeDefault |
+| **NetworkPolicy（デフォルト拒否）** | 8443 はラベル `kagi.koheip.dev/client=true` のPodだけ。外向きは DNS とインターネットの 443 だけで、プライベート網・メタデータ（169.254.169.254）宛は遮断。kagid の SSRF 防止との二重防御 |
+| **Secret のファイルマウント** | パスフレーズは環境変数ではなくファイルで渡す（`KAGI_PASSPHRASE_FILE`）。ServiceAccount トークンはマウントしない |
+| **ポリシーの無停止更新** | ConfigMap を書き換えると、`-policy-watch=10s` が中身の変化を検知して再読み込み（Podの再起動なし）。不正なポリシーは拒否して前の設定を維持 |
+| **ヘルスチェック** | `/healthz` を startup / liveness / readiness プローブに使用。監査ログの検証はシェルのない distroless のまま `kubectl exec kagid-0 -- /usr/local/bin/kagid -verify-audit ...` で実行 |
+
+本番では、事前に次の2つの Secret を `kagi` 名前空間に作ってから適用します（イメージは `deploy/k8s/base/kustomization.yaml` の `images` で指定）。
+
+```bash
+kubectl create namespace kagi
+kubectl -n kagi create secret generic kagid-tls \
+  --from-file=tls.crt=pki/broker.crt --from-file=tls.key=pki/broker.key --from-file=ca.crt=pki/ca.crt
+kubectl -n kagi create secret generic kagid-passphrase --from-file=passphrase=secrets/passphrase
+```
+
+ブローカーの証明書には `-hosts kagid.kagi.svc,kagid.kagi.svc.cluster.local` を含めてください。エージェントは `https://kagid.kagi.svc:8443` に接続します。
+
 ## ポリシー
 
 ```json
