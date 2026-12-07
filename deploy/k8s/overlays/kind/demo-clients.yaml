@@ -1,0 +1,116 @@
+# デモ用のエージェントPod（curl で kagid を呼ぶ）。
+#   agent-yata     … 正規のエージェント。接続許可ラベルあり＋yata の証明書
+#   agent-intruder … 接続許可ラベルあり＋別エージェント(intruder)の証明書 → トークンを盗んでも使えない
+#   outsider       … yata の証明書を持っているが、接続許可ラベルなし → NetworkPolicy で届かない
+apiVersion: v1
+kind: Pod
+metadata:
+  name: agent-yata
+  labels:
+    app.kubernetes.io/name: demo-agent
+    kagi.koheip.dev/client: "true"
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  terminationGracePeriodSeconds: 1
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 100
+    runAsGroup: 101
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: agent
+      image: curlimages/curl:8.17.0
+      imagePullPolicy: IfNotPresent
+      command: ["sleep", "infinity"]
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { memory: 64Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      volumeMounts:
+        - { name: cert, mountPath: /etc/agent, readOnly: true }
+  volumes:
+    - name: cert
+      secret:
+        secretName: agent-yata-cert
+        defaultMode: 0444
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: agent-intruder
+  labels:
+    app.kubernetes.io/name: demo-agent
+    kagi.koheip.dev/client: "true"
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  terminationGracePeriodSeconds: 1
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 100
+    runAsGroup: 101
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: agent
+      image: curlimages/curl:8.17.0
+      imagePullPolicy: IfNotPresent
+      command: ["sleep", "infinity"]
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { memory: 64Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      volumeMounts:
+        - { name: cert, mountPath: /etc/agent, readOnly: true }
+  volumes:
+    - name: cert
+      secret:
+        secretName: agent-intruder-cert
+        defaultMode: 0444
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: outsider
+  labels:
+    app.kubernetes.io/name: demo-agent
+spec:
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  terminationGracePeriodSeconds: 1
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 100
+    runAsGroup: 101
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: agent
+      image: curlimages/curl:8.17.0
+      imagePullPolicy: IfNotPresent
+      command: ["sleep", "infinity"]
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { memory: 64Mi }
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: [ALL]
+      volumeMounts:
+        - { name: cert, mountPath: /etc/agent, readOnly: true }
+  volumes:
+    - name: cert
+      secret:
+        secretName: agent-yata-cert
+        defaultMode: 0444

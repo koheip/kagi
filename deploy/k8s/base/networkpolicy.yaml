@@ -1,0 +1,62 @@
+# ネットワークも「デフォルト拒否」。kagid 自身の SSRF 防止に加えて、
+# クラスタのネットワーク層でも二重に守る（多層防御）。
+# ※ NetworkPolicy を実装した CNI（Calico, Cilium, kind の kindnet など）が必要。
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kagid
+  labels:
+    app.kubernetes.io/name: kagi
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kagi
+      app.kubernetes.io/component: broker
+  policyTypes: [Ingress, Egress]
+  ingress:
+    # mTLS API: ラベル kagi.koheip.dev/client=true を付けたPodだけが接続できる
+    # （名前空間は問わない）。証明書がなければ、そもそもTLSで拒否される。
+    - from:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels:
+              kagi.koheip.dev/client: "true"
+      ports:
+        - { port: 8443, protocol: TCP }
+    # メトリクス: ラベル kagi.koheip.dev/monitoring=true の名前空間（Prometheus など）からだけ。
+    # kubelet のヘルスチェックはノードからの通信なので、NetworkPolicy の対象外で常に届く。
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kagi.koheip.dev/monitoring: "true"
+      ports:
+        - { port: 9090, protocol: TCP }
+  egress:
+    # DNS（kube-system の CoreDNS）
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    # 上流API は HTTPS(443) のインターネット宛のみ。
+    # プライベート網・クラウドのメタデータ(169.254.169.254)・CGNAT 宛は遮断。
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 127.0.0.0/8
+        - ipBlock:
+            cidr: ::/0
+            except:
+              - fc00::/7
+              - fe80::/10
+              - ::1/128
+      ports:
+        - { port: 443, protocol: TCP }

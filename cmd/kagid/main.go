@@ -37,6 +37,7 @@ func run() error {
 		keyFile      = flag.String("tls-key", "pki/broker.key", "server private key")
 		caFile       = flag.String("client-ca", "pki/ca.crt", "CA that signs agent/admin certificates")
 		policyFile   = flag.String("policy", "policy.json", "access policy (reloaded on SIGHUP)")
+		policyWatch  = flag.Duration("policy-watch", 0, "also reload the policy when its content changes, checked at this interval (e.g. 10s; for Kubernetes ConfigMaps). 0 disables")
 		vaultFile    = flag.String("vault", "data/vault.json", "encrypted vault file")
 		auditFile    = flag.String("audit", "data/audit.log", "tamper-evident audit log")
 		pqOnly       = flag.Bool("pq-only", false, "accept only the X25519MLKEM768 post-quantum hybrid key exchange")
@@ -106,20 +107,28 @@ func run() error {
 	defer stop()
 	go b.RunJanitor(ctx)
 
+	// Fail-safe reload: an invalid policy is logged and the previous one kept.
+	applyPolicy := func(trigger string, p *policy.Policy, err error) {
+		if err != nil {
+			log.Error("policy reload failed; keeping previous policy", "trigger", trigger, "err", err)
+			al.Append("system", "policy.reload", *policyFile, "rejected")
+			return
+		}
+		b.SetPolicy(p)
+		al.Append("system", "policy.reload", *policyFile, "ok")
+		log.Info("policy reloaded", "trigger", trigger)
+	}
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
 	go func() {
 		for range hup {
 			p, err := policy.Load(*policyFile)
-			if err != nil {
-				log.Error("policy reload failed; keeping previous policy", "err", err)
-				continue
-			}
-			b.SetPolicy(p)
-			al.Append("system", "policy.reload", *policyFile, "ok")
-			log.Info("policy reloaded")
+			applyPolicy("sighup", p, err)
 		}
 	}()
+	go policy.Watch(ctx, *policyFile, *policyWatch, func(p *policy.Policy, err error) {
+		applyPolicy("watch", p, err)
+	})
 
 	srv := &http.Server{
 		Addr:              *listen,

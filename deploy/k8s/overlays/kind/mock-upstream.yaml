@@ -1,0 +1,71 @@
+# デモ用のモック OpenAI 互換API（本物のAPIキーの代わりにダミーのキーを検証する）。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-upstream
+  labels:
+    app.kubernetes.io/name: mock-upstream
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mock-upstream
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mock-upstream
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mock-upstream
+          image: kagi-mock-upstream:local
+          imagePullPolicy: IfNotPresent
+          # distroless にシェルがないので、APIキーはkubeletに環境変数として展開させる
+          args:
+            - -listen=0.0.0.0:9443
+            - -cert=/etc/mock/tls.crt
+            - -key=/etc/mock/tls.key
+            - -api-key=$(MOCK_API_KEY)
+          env:
+            - name: MOCK_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: mock-upstream-tls
+                  key: api-key
+          ports:
+            - name: https
+              containerPort: 9443
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: tls, mountPath: /etc/mock, readOnly: true }
+      volumes:
+        - name: tls
+          secret:
+            secretName: mock-upstream-tls
+            defaultMode: 0444
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-upstream
+spec:
+  selector:
+    app.kubernetes.io/name: mock-upstream
+  ports:
+    - name: https
+      port: 9443
+      targetPort: https
